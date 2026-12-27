@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Engine Lab — Симулятор двигателя</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0f1316; color: #e6ecf0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    user-select: none; touch-action: none;
+  }
+  #app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 10px; background: linear-gradient(180deg,#1a2229,#131920);
+    border-bottom: 1px solid #2e3a45;
+  }
+  .money {
+    font-weight: 700; color: #fbbf24; font-size: 14px;
+    background: #2a2110; border: 1px solid #785c1e; padding: 4px 10px; border-radius: 10px;
+  }
+  #canvas-wrap {
+    position: relative; flex: 1.2; min-height: 190px; background: #0c1116;
+    border-bottom: 1px solid #2a353f;
+  }
+  #scene { display: block; width: 100%; height: 100%; }
+  .panel {
+    padding: 8px 10px; background: #141a20; display: flex; flex-direction: column; gap: 6px;
+  }
+  .row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .row label { width: 60px; color: #9cb0c1; }
+  .row input[type=range] { flex: 1; accent-color: #f59e0b; height: 20px; }
+  .val { width: 40px; text-align: right; font-weight: 700; }
+  .btns { display: flex; gap: 6px; }
+  .btn {
+    flex: 1; padding: 9px; border-radius: 10px; border: 1px solid #3c4b59;
+    background: linear-gradient(180deg,#33404c,#222d36);
+    color: #e5edf3; font-weight: 700; font-size: 12px; cursor: pointer;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn.start { background: linear-gradient(180deg,#22c55e,#15803d); border-color: #4ade80; color:#fff; }
+  .btn.stop  { background: linear-gradient(180deg,#ef4444,#991b1b); border-color: #f87171; color:#fff; }
+  .btn:disabled { opacity: 0.4; }
+  .tabs { display: flex; background: #12171c; border-bottom: 1px solid #27313a; }
+  .tab {
+    flex: 1; padding: 8px; text-align: center; font-size: 11.5px; font-weight: 700;
+    color: #8fa3b5; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer;
+  }
+  .tab.active { color: #fbbf24; border-bottom-color: #fbbf24; background: #181f26; }
+  .content { flex: 1; overflow-y: auto; padding: 10px; background: #0e1318; }
+  .card {
+    background: linear-gradient(180deg,#1e262e,#161d24);
+    border: 1px solid #2e3b47; border-radius: 12px;
+    padding: 9px 11px; margin-bottom: 8px; font-size: 12px;
+  }
+  .card h4 { margin: 0 0 4px; color: #fbbf24; font-size: 12.5px; }
+  .shop-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    background: linear-gradient(180deg,#1e262e,#161d24);
+    border: 1px solid #2e3b47; border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 6px;
+  }
+  .buy {
+    padding: 7px 10px; border-radius: 8px; border: 1px solid #22c55e;
+    background: linear-gradient(180deg,#16a34a,#15803d); color: #fff;
+    font-weight: 700; font-size: 11px; cursor: pointer;
+  }
+  .buy:disabled { background: #2a333b; border-color: #3f4c58; color: #738394; }
+  .log { font-size: 10.5px; color: #9eb1c2; border-bottom: 1px solid #1f2831; padding: 3px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <div class="money">💵 <span id="money">500</span></div>
+    <button class="btn" style="flex:0 0 auto;padding:5px 10px" onclick="closeApp()">✕</button>
+  </div>
+
+  <div id="canvas-wrap"><canvas id="scene"></canvas></div>
+
+  <div class="panel">
+    <div class="row">
+      <label>Газ</label>
+      <input type="range" id="thr" min="0" max="100" value="0">
+      <span class="val" id="thr-v">0%</span>
+    </div>
+    <div class="row">
+      <label>Нагрузка</label>
+      <input type="range" id="load" min="0" max="100" value="15">
+      <span class="val" id="load-v">15%</span>
+    </div>
+    <div class="btns">
+      <button class="btn start" id="b-start" onclick="startEngine()">🔑 Запуск</button>
+      <button class="btn stop"  id="b-stop" onclick="stopEngine()" disabled>⏹ Стоп</button>
+      <button class="btn" onclick="startDyno()">📈 Дино</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('dash', this)">📊 Приборы</button>
+    <button class="tab" onclick="showTab('shop', this)">🛠 Магазин</button>
+  </div>
+  <div class="content" id="content"></div>
+</div><script>
+if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+function closeApp(){ if (window.Telegram && Telegram.WebApp) Telegram.WebApp.close(); }
+
+const SAVE = 'engine_mvp_v1';
+let st = { money: 500, upg: { turbo:0, cool:0, pistons:0, ecu:0 }, logs: [], bestHp: 0 };
+try { const s = localStorage.getItem(SAVE); if (s) st = Object.assign(st, JSON.parse(s)); } catch(e){}
+function save(){ try { localStorage.setItem(SAVE, JSON.stringify(st)); } catch(e){} }
+
+const sim = {
+  run:false, rpm:0, thr:0, load:0.15, temp:70,
+  hp:0, torque:0, boost:0, angle:0, dyno:false, dynoPeak:0, dynoT:0
+};
+
+const UPGRADES = [
+  { id:'turbo',   name:'Турбокит',    costs:[400, 1100, 2500], desc:['Атмо','0.6 бар','1.2 бар','1.9 бар'] },
+  { id:'cool',    name:'Охлаждение',  costs:[150, 450, 1000],  desc:['Сток','Алюм. радиатор','Большой кулер','Гоночный'] },
+  { id:'pistons', name:'Поршни/вал',  costs:[200, 600, 1400],  desc:['Сток','Кованые','Усиленные','Титановые'] },
+  { id:'ecu',     name:'ЭБУ / отсечка', costs:[180, 500, 1200], desc:['Сток','Stage 1','+700 RPM','+900 RPM'] }
+];
+
+function specs() {
+  return {
+    maxRpm: 6800 + st.upg.ecu * 320 + st.upg.pistons * 150,
+    baseTq: 185 * (1 + st.upg.pistons * 0.08),
+    peakRpm: 3900,
+    maxBoost: [0, 0.6, 1.2, 1.9][st.upg.turbo] || 0,
+    cool: 42 + st.upg.cool * 36
+  };
+}
+
+function addLog(msg){ st.logs.unshift(msg); if (st.logs.length > 12) st.logs.pop(); }
+
+function startEngine(){
+  sim.run = true; sim.rpm = 950;
+  document.getElementById('b-start').disabled = true;
+  document.getElementById('b-stop').disabled = false;
+  addLog('🔑 Двигатель запущен');
+  refresh();
+}
+function stopEngine(){
+  sim.run = false; sim.dyno = false; sim.thr = 0;
+  document.getElementById('thr').value = 0; document.getElementById('thr-v').textContent = '0%';
+  document.getElementById('b-start').disabled = false;
+  document.getElementById('b-stop').disabled = true;
+  addLog('⏹ Двигатель заглушен');
+  refresh();
+}
+function startDyno(){
+  if (!sim.run) { addLog('⚠️ Сначала запусти мотор'); refresh(); return; }
+  sim.dyno = true; sim.dynoPeak = 0; sim.dynoT = 0; sim.thr = 1;
+  document.getElementById('thr').value = 100; document.getElementById('thr-v').textContent = '100%';
+  addLog('📈 Дино-замер начат!');
+}
+function finishDyno(){
+  sim.dyno = false;
+  const hp = Math.round(sim.dynoPeak);
+  const reward = Math.round(20 + hp * 0.45);
+  st.money += reward;
+  if (hp > st.bestHp) st.bestHp = hp;
+  addLog(`🏁 Замер: ${hp} л.с. → +$${reward}`);
+  save(); refresh();
+}
+function buy(id){
+  const item = UPGRADES.find(u => u.id === id);
+  const lvl = st.upg[id];
+  if (lvl >= 3) return;
+  const cost = item.costs[lvl];
+  if (st.money < cost) return;
+  st.money -= cost; st.upg[id] = lvl + 1;
+  addLog(`🛠 ${item.name} → ур. ${lvl+1}`);
+  save(); refresh();
+}
+  </script><script>
+const cv = document.getElementById('scene');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0;
+function resize(){
+  const r = document.getElementById('canvas-wrap').getBoundingClientRect();
+  W = r.width; H = r.height;
+  cv.width = W * 2; cv.height = H * 2;
+  ctx.setTransform(2,0,0,2,0,0);
+}
+window.addEventListener('resize', resize);
+
+document.getElementById('thr').oninput = e => {
+  sim.thr = e.target.value / 100;
+  document.getElementById('thr-v').textContent = e.target.value + '%';
+};
+document.getElementById('load').oninput = e => {
+  sim.load = e.target.value / 100;
+  document.getElementById('load-v').textContent = e.target.value + '%';
+};
+
+let tab = 'dash';
+function showTab(t, el){
+  tab = t;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  refresh();
+}
+
+function refresh(){
+  document.getElementById('money').textContent = Math.round(st.money);
+  const c = document.getElementById('content');
+  if (tab === 'dash') {
+    const sp = specs();
+    c.innerHTML = `
+      <div class="card">
+        <h4>Показатели</h4>
+        <p>Обороты: <b>${Math.round(sim.rpm)}</b> RPM (отсечка ${sp.maxRpm})</p>
+        <p>Мощность: <b>${Math.round(sim.hp)}</b> л.с. • Момент: <b>${Math.round(sim.torque)}</b> Нм</p>
+        <p>Наддув: <b>${sim.boost.toFixed(2)}</b> бар • Температура: <b>${Math.round(sim.temp)}°C</b></p>
+        <p>Рекорд: <b>${st.bestHp}</b> л.с.</p>
+      </div>
+      <div class="card"><h4>Журнал</h4>${st.logs.map(l => `<div class="log">${l}</div>`).join('') || '<div class="log">Пока пусто…</div>'}</div>
+    `;
+  } else {
+    c.innerHTML = `<div class="card"><h4>Магазин тюнинга</h4></div>` + UPGRADES.map(u => {
+      const lvl = st.upg[u.id];
+      const max = lvl >= 3;
+      const cost = max ? 0 : u.costs[lvl];
+      const ok = !max && st.money >= cost;
+      return `<div class="shop-item">
+        <div>
+          <b>${u.name}</b> (ур. ${lvl}/3)<br>
+          <small style="color:#94a7b8">${u.desc[lvl]}${!max ? ' → ' + u.desc[lvl+1] : ''}</small>
+        </div>
+        <button class="buy" onclick="buy('${u.id}')" ${!ok?'disabled':''}>${max?'MAX':'$'+cost}</button>
+      </div>`;
+    }).join('');
+  }
+}
+
+let audioCtx = null, osc = null, gain = null;
+function initAudio(){
+  if (audioCtx) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    osc = audioCtx.createOscillator(); gain = audioCtx.createGain();
+    osc.type = 'sawtooth'; gain.gain.value = 0.0001;
+    osc.connect(gain); gain.connect(audioCtx.destination); osc.start();
+  } catch(e){}
+}
+function updateAudio(){
+  if (!audioCtx) return;
+  if (!sim.run) { gain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05); return; }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  osc.frequency.setTargetAtTime(Math.max(20, sim.rpm / 30), audioCtx.currentTime, 0.03);
+  gain.gain.setTargetAtTime(Math.min(0.12, 0.02 + sim.thr * 0.08), audioCtx.currentTime, 0.05);
+}
+
+let last = performance.now(), acc = 0;
+function loop(now){
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  const sp = specs();
+
+  if (sim.run) {
+    const target = Math.max(800, 950 + sim.thr * (sp.maxRpm - 950) - sim.load * 2200);
+    sim.rpm += (target - sim.rpm) * Math.min(1, dt * 3.5);
+    sim.rpm = Math.min(sp.maxRpm, Math.max(780, sim.rpm));
+    sim.angle += (sim.rpm / 60) * Math.PI * 2 * dt * 0.35;
+
+    const curve = Math.exp(-Math.pow((sim.rpm - sp.peakRpm) / (sp.peakRpm * 0.85), 2));
+    const boost = (sp.maxBoost > 0 && sim.rpm > 1700)
+      ? sp.maxBoost * Math.min(1,(sim.rpm-1700)/2000) * (0.4+0.6*sim.thr) : 0;
+    sim.boost = boost;
+    sim.torque = sp.baseTq * curve * (0.35 + 0.65 * sim.thr) * (1 + boost * 0.78);
+    sim.hp = Math.max(0, sim.torque * sim.rpm / 9549 * 1.36);
+
+    const heat = (sim.rpm / 6000) * (18 + 40 * sim.thr) * (1 + boost * 0.6);
+    const cool = sp.cool * (0.45 + (sim.rpm / sp.maxRpm) * 0.85);
+    sim.temp += (heat - cool) * dt * 0.55;
+    sim.temp = Math.max(25, Math.min(140, sim.temp));
+
+    if (sim.rpm >= 2200 && sim.rpm <= 3900 && sim.temp < 112) {
+      st.money += (1.2 + sim.load * 3.2 + sim.hp * 0.01) * dt;
+    }
+
+    if (sim.dyno) {
+      sim.dynoT += dt;
+      if (sim.hp > sim.dynoPeak) sim.dynoPeak = sim.hp;
+      if (sim.rpm >= sp.maxRpm * 0.97 || sim.dynoT > 8) finishDyno();
+    }
+  } else {
+    sim.rpm = Math.max(0, sim.rpm - 1800 * dt);
+    sim.hp = 0; sim.torque = 0; sim.boost = 0;
+    sim.temp = Math.max(28, sim.temp - 3 * dt);
+  }
+
+  updateAudio();
+  draw(sp);
+
+  acc += dt;
+  if (acc > 0.25) {
+    acc = 0;
+    document.getElementById('money').textContent = Math.round(st.money);
+    if (tab === 'dash') refresh();
+  }
+  requestAnimationFrame(loop);
+}
+
+function draw(sp){
+  ctx.clearRect(0,0,W,H);
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#12181e'); g.addColorStop(1,'#0b0f13');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+  // Двигатель
+  const ex = 12, ey = 12, ew = W * 0.55, eh = H - 24;
+  ctx.fillStyle = '#1b232b'; ctx.strokeStyle = '#33414f'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(ex, ey, ew, eh, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f59e0b'; ctx.font = 'bold 11px monospace';
+  ctx.fillText('I4 1.8L • ' + Math.round(sim.rpm) + ' RPM', ex + 8, ey + 18);
+
+  const crankY = ey + eh * 0.72, top = ey + 28, ch = crankY - top - 18;
+  const cw = (ew - 34) / 4;
+  for (let i = 0; i < 4; i++) {
+    const cx = ex + 14 + i * (cw + 6);
+    ctx.fillStyle = '#0d1216'; ctx.strokeStyle = '#3b4b5a';
+    ctx.beginPath(); ctx.roundRect(cx, top, cw, ch, 4); ctx.fill(); ctx.stroke();
+
+    const phase = (sim.angle + i * Math.PI) % (Math.PI * 4);
+    const pr = phase * 0.5;
+    const py = top + 8 + (Math.cos(pr) * 0.5 + 0.5) * (ch - 28);
+    const pinX = cx + cw/2, crX = pinX + Math.sin(pr) * cw * 0.3;
+
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(pinX, py + 10); ctx.lineTo(crX, crankY); ctx.stroke();
+
+    ctx.fillStyle = sim.run ? '#cbd5e1' : '#94a3b8';
+    ctx.beginPath(); ctx.roundRect(cx + 2, py, cw - 4, 12, 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(crX, crankY, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b'; ctx.fill();
+  }
+  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(ex + 8, crankY); ctx.lineTo(ex + ew - 8, crankY); ctx.stroke();
+
+  // Прибор
+  const gx = ex + ew + 12, gw = W - gx - 12;
+  const cx = gx + gw/2, r = Math.min(gw*0.35, 46), cy = r + 22;
+  const a0 = Math.PI * 0.78, a1 = Math.PI * 2.22;
+  const norm = Math.min(1, sim.rpm / sp.maxRpm);
+
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1);
+  ctx.strokeStyle = '#27323c'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + (a1-a0)*norm);
+  ctx.strokeStyle = norm > 0.88 ? '#ef4444' : '#f59e0b'; ctx.lineWidth = 6; ctx.stroke();
+  const na = a0 + (a1-a0)*norm;
+  ctx.beginPath(); ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(na)*(r-8), cy + Math.sin(na)*(r-8));
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(Math.round(sim.rpm), cx, cy + 2);
+  ctx.font = '8px monospace'; ctx.fillStyle = '#94a3b8';
+  ctx.fillText('RPM', cx, cy + 13);
+
+  ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 11px monospace';
+  ctx.fillText(Math.round(sim.hp) + ' л.с.', cx, cy + r + 18);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '10px monospace';
+  ctx.fillText(Math.round(sim.torque) + ' Нм', cx, cy + r + 32);
+  ctx.fillStyle = sim.temp > 114 ? '#ef4444' : '#22c55e';
+  ctx.fillText(Math.round(sim.temp) + '°C', cx, cy + r + 48);
+  ctx.textAlign = 'left';
+}
+
+document.getElementById('b-start').onclick = () => { initAudio(); startEngine(); };
+resize();
+refresh();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
